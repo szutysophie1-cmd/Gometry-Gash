@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Geometry Dash Clone</title>
+
+<style>
+body {
+  background:#0f0f0f;
+  color:white;
+  font-family:Arial;
+  text-align:center;
+}
+
+canvas {
+  background:#111;
+  margin-top:10px;
+  border:2px solid #333;
+}
+
+button, select, input {
+  margin:5px;
+  padding:6px;
+}
+</style>
+
+</head>
+
+<body>
+
+<h2>Geometry Dash – Single File GitHub Game</h2>
+
+<div>
+Character Shape:
+<select id="shape">
+<option value="square">Square</option>
+<option value="circle">Circle</option>
+<option value="triangle">Triangle</option>
+</select>
+
+Size:
+<input id="size" type="number" value="30" min="20" max="50">
+
+Jump Power:
+<input id="jump" type="number" value="12" min="8" max="18">
+
+Color:
+<input id="color" type="text" value="cyan">
+
+Level (1-10 easy→hard):
+<select id="levelSelect"></select>
+
+<button onclick="startGame()">Start</button>
+<button onclick="resetGame()">Reset</button>
+</div>
+
+<canvas id="game" width="900" height="200"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let running = false;
+let died = false;
+let distance = 0;
+let obstacles = [];
+let currentLevel = 1;
+
+let character = {
+    x: 100,
+    y: 150,
+    vy: 0,
+    ground: 150,
+    size: 30,
+    jumpPower: 12,
+    shape: "square",
+    color: "cyan"
+};
+
+/* ----------- LEVEL SYSTEM (BEATABLE) ----------- */
+
+function buildLevel(lv) {
+    obstacles = [];
+    distance = 0;
+    died = false;
+    running = true;
+
+    // speed grows slowly each level
+    baseSpeed = 2 + lv * 0.35;
+
+    // gap decreases so difficulty increases
+    let patternGap = 220 - lv * 6;
+    if(patternGap < 150) patternGap = 150;
+
+    // obstacle count increases
+    let count = 14 + lv * 2;
+
+    for (let i=0; i<count; i++) {
+
+        // height pattern stays fair
+        let h = 30 + (i % (3 + Math.floor(lv/3))) * 20;
+
+        obstacles.push({
+            x: 600 + i * patternGap,
+            y: 150 - h,
+            w: 40,
+            h: h
+        });
+    }
+
+    // extra floating blocks level 6+
+    if(lv >= 6) {
+        for(let i=0;i<lv;i++) {
+            obstacles.push({
+                x: 900 + i * patternGap * 1.5,
+                y: 110,
+                w: 30,
+                h: 30
+            });
+        }
+    }
+
+    obstacles.sort((a,b)=>a.x-b.x);
+}
+
+/* ----------- UI SETUP ----------- */
+
+function fillLevelDropdown() {
+    let sel = document.getElementById("levelSelect");
+    sel.innerHTML = "";
+    for(let i=1;i<=10;i++) {
+        let o=document.createElement("option");
+        o.value=i;
+        o.textContent="Level "+i;
+        sel.appendChild(o);
+    }
+}
+
+fillLevelDropdown();
+
+/* ----------- CONTROLS ----------- */
+
+document.addEventListener("keydown", e=>{
+   if(e.code==="Space") jump();
+});
+
+document.addEventListener("mousedown", jump);
+
+function jump() {
+    if (!running) return;
+    if (character.y >= character.ground) {
+        character.vy = -character.jumpPower;
+    }
+}
+
+/* ----------- START / RESET ----------- */
+
+function startGame() {
+    character.size = Number(document.getElementById("size").value);
+    character.jumpPower = Number(document.getElementById("jump").value);
+    character.shape = document.getElementById("shape").value;
+    character.color = document.getElementById("color").value;
+
+    currentLevel = Number(document.getElementById("levelSelect").value);
+
+    buildLevel(currentLevel);
+
+    running = true;
+    died = false;
+
+    gameLoop();
+}
+
+function resetGame() {
+    running = false;
+    died = false;
+    obstacles = [];
+    distance = 0;
+    ctx.clearRect(0,0,900,200);
+}
+
+/* ----------- PHYSICS ----------- */
+
+let baseSpeed = 4;
+
+function physics() {
+    character.vy += 0.6;
+    character.y += character.vy;
+
+    if (character.y > character.ground) {
+        character.y = character.ground;
+        character.vy = 0;
+    }
+
+    distance += baseSpeed;
+}
+
+/* ----------- COLLISION ----------- */
+
+function hit(o) {
+    return (
+        character.x < o.x &&
+        character.x + character.size > o.x - o.w &&
+        character.y < o.y + o.h &&
+        character.y + character.size > o.y
+    );
+}
+
+/* ----------- DRAWING ----------- */
+
+function drawChar() {
+    ctx.fillStyle = character.color;
+    let s = character.size;
+
+    if(character.shape==="square") {
+        ctx.fillRect(character.x, character.y, s, s);
+    }
+
+    if(character.shape==="circle") {
+        ctx.beginPath();
+        ctx.arc(character.x+s/2, character.y+s/2, s/2, 0, Math.PI*2);
+        ctx.fill();
+    }
+
+    if(character.shape==="triangle") {
+        ctx.beginPath();
+        ctx.moveTo(character.x, character.y+s);
+        ctx.lineTo(character.x+s/2, character.y);
+        ctx.lineTo(character.x+s, character.y+s);
+        ctx.fill();
+    }
+}
+
+function drawObs() {
+    ctx.fillStyle="lime";
+
+    for(let o of obstacles) {
+        let screenX = o.x - distance;
+        ctx.fillRect(screenX, o.y, o.w, o.h);
+
+        if(hit({x:screenX,y:o.y,w:o.w,h:o.h})) {
+            died=true;
+            running=false;
+            alert("You died on Level "+currentLevel);
+            return;
+        }
+    }
+}
+
+/* ----------- WIN CHECK ----------- */
+
+function checkWin() {
+    let last = obstacles.reduce((m,o)=> o.x>m?o.x:m ,0);
+
+    if(distance > last + 200) {
+        running=false;
+
+        alert("Level "+currentLevel+" beaten!");
+
+        // auto go next if playing in order
+        if(currentLevel < 10) {
+            currentLevel++;
+            levelSelect.value=currentLevel;
+        }
+    }
+}
+
+/* ----------- MAIN LOOP ----------- */
+
+function gameLoop() {
+    if(!running) return;
+
+    ctx.clearRect(0,0,900,200);
+
+    physics();
+
+    drawChar();
+    drawObs();
+
+    checkWin();
+
+    if(running) {
+        requestAnimationFrame(gameLoop);
+    }
+}
+</script>
+
+</body>
+</html>
